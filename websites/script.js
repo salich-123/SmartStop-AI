@@ -128,6 +128,14 @@ document.addEventListener("DOMContentLoaded", function () {
 
     let routeCoordinates = [];
 
+    // Road distance variables
+    let totalJourneyDistanceMeters = null;
+    let remainingRoadDistanceMeters = null;
+    let lastRemainingDistanceLocation = null;
+
+    let remainingRouteRequestInProgress = false;
+    let lastRemainingRouteRequestTime = 0;
+
     const busMarkers = [];
 
 
@@ -368,6 +376,10 @@ document.addEventListener("DOMContentLoaded", function () {
             destinationAlarmActive = false;
             arrivalAlertTriggered = false;
 
+            totalJourneyDistanceMeters = null;
+            remainingRoadDistanceMeters = null;
+            lastRemainingDistanceLocation = null;
+
             updateAlarmStatus("No active arrival alarm.");
 
             if (destinationMarker) {
@@ -437,9 +449,11 @@ document.addEventListener("DOMContentLoaded", function () {
 
         try {
 
+            const routeStart = [...startLocation];
+
             const url =
                 "https://router.project-osrm.org/route/v1/driving/" +
-                startLocation[1] + "," + startLocation[0] + ";" +
+                routeStart[1] + "," + routeStart[0] + ";" +
                 destinationLocation[1] + "," + destinationLocation[0] +
                 "?overview=full&geometries=geojson";
 
@@ -474,6 +488,17 @@ document.addEventListener("DOMContentLoaded", function () {
             map.fitBounds(routeLayer.getBounds(), {
                 padding: [40, 40]
             });
+
+            // Save the actual total road distance
+            totalJourneyDistanceMeters = route.distance;
+
+            // If the alarm is not active, initialize remaining distance
+            if (!destinationAlarmActive) {
+
+                remainingRoadDistanceMeters = route.distance;
+                lastRemainingDistanceLocation = routeStart;
+
+            }
 
             const distanceKm = (route.distance / 1000).toFixed(2);
             const durationMin = Math.round(route.duration / 60);
@@ -546,6 +571,87 @@ document.addEventListener("DOMContentLoaded", function () {
     }
 
 
+    // Fetch road distance from current GPS location to destination
+    async function updateRemainingRoadDistance() {
+
+        if (
+            !destinationAlarmActive ||
+            !startLocation ||
+            !destinationLocation ||
+            remainingRouteRequestInProgress
+        ) {
+            return;
+        }
+
+        remainingRouteRequestInProgress = true;
+        lastRemainingRouteRequestTime = Date.now();
+
+        const requestStart = [...startLocation];
+        const requestDestination = [...destinationLocation];
+
+        try {
+
+            const url =
+                "https://router.project-osrm.org/route/v1/driving/" +
+                requestStart[1] + "," + requestStart[0] + ";" +
+                requestDestination[1] + "," + requestDestination[0] +
+                "?overview=false";
+
+            const response = await fetch(url);
+
+            if (!response.ok) {
+                throw new Error("Road distance service unavailable.");
+            }
+
+            const data = await response.json();
+
+            if (!data.routes || data.routes.length === 0) {
+                throw new Error("Unable to calculate remaining road distance.");
+            }
+
+            if (!destinationAlarmActive) {
+                return;
+            }
+
+            const locationChanged = calculateDistance(
+                requestStart[0],
+                requestStart[1],
+                startLocation[0],
+                startLocation[1]
+            );
+
+            const destinationChanged =
+                requestDestination[0] !== destinationLocation[0] ||
+                requestDestination[1] !== destinationLocation[1];
+
+            // Accept only a result calculated for a sufficiently recent GPS position
+            if (locationChanged < 50 && !destinationChanged) {
+
+                remainingRoadDistanceMeters = data.routes[0].distance;
+                lastRemainingDistanceLocation = requestStart;
+
+            }
+
+        } catch (error) {
+
+            console.error("Remaining road distance error:", error);
+
+            updateAlarmStatus(
+                "🔔 Alarm active. Updating road distance..."
+            );
+
+        } finally {
+
+            remainingRouteRequestInProgress = false;
+
+        }
+
+        if (destinationAlarmActive) {
+            checkDestinationArrival();
+        }
+    }
+
+
     function checkDestinationArrival() {
 
         if (
@@ -557,13 +663,45 @@ document.addEventListener("DOMContentLoaded", function () {
             return;
         }
 
-        const distance = calculateDistance(
-            startLocation[0],
-            startLocation[1],
-            destinationLocation[0],
-            destinationLocation[1]
-        );
+        // Use the same road distance as the total journey distance initially
+        if (remainingRoadDistanceMeters === null) {
 
+            remainingRoadDistanceMeters = totalJourneyDistanceMeters;
+            lastRemainingDistanceLocation = [...startLocation];
+
+        }
+
+        if (remainingRoadDistanceMeters === null) {
+
+            updateAlarmStatus("🔔 Calculating road distance...");
+            return;
+
+        }
+
+        // Check GPS movement from the last road-distance calculation
+        const movedDistance = lastRemainingDistanceLocation
+            ? calculateDistance(
+                lastRemainingDistanceLocation[0],
+                lastRemainingDistanceLocation[1],
+                startLocation[0],
+                startLocation[1]
+            )
+            : 0;
+
+        // Recalculate only after meaningful movement
+        if (
+            movedDistance >= 25 &&
+            !remainingRouteRequestInProgress &&
+            Date.now() - lastRemainingRouteRequestTime >= 5000
+        ) {
+
+            updateRemainingRoadDistance();
+
+        }
+
+        const distance = remainingRoadDistanceMeters;
+
+        // Trigger alarm within 500 metres
         if (distance <= 500) {
 
             arrivalAlertTriggered = true;
@@ -590,7 +728,7 @@ document.addEventListener("DOMContentLoaded", function () {
     }
 
 
-    setAlarmBtn.addEventListener("click", function () {
+    setAlarmBtn.addEventListener("click", async function () {
 
         if (!destinationLocation) {
             updateStatus("Please search and select a destination first.");
@@ -602,8 +740,26 @@ document.addEventListener("DOMContentLoaded", function () {
             return;
         }
 
+        // Make sure the total road distance is available
+        if (totalJourneyDistanceMeters === null) {
+
+            await showRoute();
+
+        }
+
+        if (totalJourneyDistanceMeters === null) {
+
+            updateStatus("Unable to activate alarm. Please calculate your route first.");
+            return;
+
+        }
+
         arrivalAlertTriggered = false;
         destinationAlarmActive = true;
+
+        // Initially, remaining distance must equal total road distance
+        remainingRoadDistanceMeters = totalJourneyDistanceMeters;
+        lastRemainingDistanceLocation = [...startLocation];
 
         updateAlarmStatus("🔔 Arrival alarm activated!");
 
@@ -617,6 +773,9 @@ document.addEventListener("DOMContentLoaded", function () {
 
         destinationAlarmActive = false;
         arrivalAlertTriggered = false;
+
+        remainingRoadDistanceMeters = null;
+        lastRemainingDistanceLocation = null;
 
         updateAlarmStatus("Arrival alarm cancelled.");
 
