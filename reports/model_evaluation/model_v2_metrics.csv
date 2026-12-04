@@ -1,0 +1,2 @@
+Model,MAE_seconds,RMSE_seconds,R2_score
+Random Forest V2 - Without Segment,51.87284259165349,156.25814788298638,0.2821244432581155

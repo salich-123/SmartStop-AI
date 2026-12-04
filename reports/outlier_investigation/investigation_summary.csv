@@ -1,0 +1,7 @@
+Metric,Value
+Total records,785051.0
+IQR upper limit (seconds),219.5
+Unusual records,57610.0
+Unusual records percentage,7.34
+Unique segments with unusual records,48.0
+Unique devices with unusual records,148.0

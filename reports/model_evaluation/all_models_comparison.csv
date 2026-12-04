@@ -1,0 +1,5 @@
+Rank,Model,MAE,RMSE,R2
+1,Original Random Forest,51.05,156.25,0.2822
+2,Extra Trees Regressor,51.21,158.02,0.2659
+3,Random Forest V2,51.87,156.26,0.2821
+4,Route Segment Random Forest,51.99,156.41,0.2807

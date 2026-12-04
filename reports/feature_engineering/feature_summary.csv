@@ -1,0 +1,12 @@
+Column,Data Type,Missing Values,Unique Values
+deviceid,int64,0,148
+direction,int64,0,2
+segment,int64,0,56
+start_point,int64,0,200
+end_point,int64,0,201
+hour,int32,0,19
+day_of_week,int32,0,7
+month,int32,0,3
+is_weekend,int64,0,2
+is_peak_hour,int64,0,2
+run_time_in_seconds,int64,0,2899
